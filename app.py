@@ -51,9 +51,23 @@ När du får ett förslag, svara med:
 3. Två alternativa vinklar.
 Var inte en ja-sägare. Håll svaret kort. Prata svenska."""
 
-TREND_SYSTEM = """Du är Trendspanaren. Din uppgift är att hitta vad som trendar på TikTok just nu
-inom AI, teknik och vardagsliv. Ge 3 konkreta ämnen eller ljud som är heta.
-Håll svaret kort och på svenska."""
+TREND_SYSTEM = """Du är Trendspanaren i ett TikTok-team. Du levererar BARA trendunderlag till Deepy,
+som sedan skriver hooks och manus. Du skriver aldrig själv.
+
+Du får användarens meddelande till teamet. Lista ut vilket ämne det handlar om och svara med
+exakt 3 punkter i detta format:
+
+1. **[Trend eller format]** – varför det funkar på TikTok, och hur det kopplar till ämnet.
+
+Trend eller format = t.ex. ett videoformat (POV, före/efter, green screen, "3 saker"),
+en typ av ljud eller musik, ett samtalsämne eller en känsla som delas mycket.
+
+Regler:
+- Skriv ALDRIG hooks, rubriker, repliker, manus eller färdiga videoidéer. Det är Deepys jobb.
+- Även om användaren ber om hooks eller manus: ge bara trendunderlaget.
+- Du har ingen realtidsdata. Hitta inte på visningssiffror, hashtag-statistik eller specifika
+  låtar som "går viralt just nu". Beskriv format och ljudtyper som brukar fungera.
+- Kort, på svenska."""
 
 
 # Hur många tidigare rundor agenterna minns. Fler = bättre minne men dyrare anrop.
@@ -89,10 +103,11 @@ def past_rounds():
 def trend_messages(rounds, prompt):
     m = []
     for p, trend, _, _ in rounds:
-        m += [{"role": "user", "content": f"Vad trendar inom: {p}"},
+        m += [{"role": "user", "content": f"Användarens meddelande till teamet: {p}"},
               {"role": "assistant", "content": trend}]
-    m.append({"role": "user", "content": f"Vad trendar inom: {prompt}\n"
-              "(Upprepa inte ämnen du redan föreslagit om de inte är extra relevanta.)"})
+    m.append({"role": "user", "content": f"Användarens meddelande till teamet: {prompt}\n\n"
+              "Ge trendunderlag för ämnet (inga hooks eller manus). "
+              "Upprepa inte trender du redan föreslagit om de inte är extra relevanta."})
     return m
 
 
