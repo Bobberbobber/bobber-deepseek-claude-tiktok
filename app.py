@@ -56,17 +56,72 @@ inom AI, teknik och vardagsliv. Ge 3 konkreta ämnen eller ljud som är heta.
 Håll svaret kort och på svenska."""
 
 
-def call(system, prompt, model=MODEL):
+# Hur många tidigare rundor agenterna minns. Fler = bättre minne men dyrare anrop.
+MAX_ROUNDS = int(os.getenv("MAX_ROUNDS", "10"))
+
+
+def call(system, messages, model=MODEL):
+    if isinstance(messages, str):
+        messages = [{"role": "user", "content": messages}]
     r = client.messages.create(
         model=model,
         max_tokens=2000,
         system=system,
-        messages=[{"role": "user", "content": prompt}],
+        messages=messages,
     )
     # Nyare modeller (t.ex. deepseek-flash) skickar ett "thinking"-block först,
     # så plocka ut alla textblock i stället för att anta content[0].
     text = "".join(b.text for b in r.content if b.type == "text").strip()
     return text or "_(Inget svar – modellen tog slut på tokens innan den hann svara.)_"
+
+
+def past_rounds():
+    """Tidigare rundor som (fråga, trend, deepy, bollplank), senaste MAX_ROUNDS."""
+    msgs = st.session_state.messages
+    rounds = []
+    for i in range(len(msgs) - 1):
+        if msgs[i]["role"] == "user" and msgs[i + 1]["role"] == "assistant":
+            a = msgs[i + 1]
+            rounds.append((msgs[i]["content"], a["trend"], a["deep"], a["boll"]))
+    return rounds[-MAX_ROUNDS:]
+
+
+def trend_messages(rounds, prompt):
+    m = []
+    for p, trend, _, _ in rounds:
+        m += [{"role": "user", "content": f"Vad trendar inom: {p}"},
+              {"role": "assistant", "content": trend}]
+    m.append({"role": "user", "content": f"Vad trendar inom: {prompt}\n"
+              "(Upprepa inte ämnen du redan föreslagit om de inte är extra relevanta.)"})
+    return m
+
+
+def deep_user_turn(prompt, trend, prev_boll):
+    text = f"Användaren frågar: {prompt}\n\nTrendspanarens input:\n{trend}"
+    if prev_boll:
+        text += f"\n\nBollplanks kritik av ditt förra förslag:\n{prev_boll}"
+    return text
+
+
+def deep_messages(rounds, prompt, trend):
+    m = []
+    prev_boll = None
+    for p, t, deep, boll in rounds:
+        m += [{"role": "user", "content": deep_user_turn(p, t, prev_boll)},
+              {"role": "assistant", "content": deep}]
+        prev_boll = boll
+    m.append({"role": "user", "content": deep_user_turn(prompt, trend, prev_boll)})
+    return m
+
+
+def boll_messages(rounds, deep):
+    m = []
+    for _, _, d, boll in rounds:
+        m += [{"role": "user", "content": f"Bedöm detta förslag:\n\n{d}"},
+              {"role": "assistant", "content": boll}]
+    m.append({"role": "user", "content": f"Bedöm detta förslag:\n\n{deep}\n\n"
+              "(Om det är en ny version av ett tidigare förslag: säg kort vad som blev bättre eller sämre.)"})
+    return m
 
 
 def show_agent(label, css_class, text):
@@ -90,6 +145,10 @@ st.caption("AI-teamet som driver ditt TikTok-konto")
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if st.session_state.messages and st.button("🧹 Ny chatt (agenterna glömmer allt)"):
+    st.session_state.messages = []
+    st.rerun()
+
 for msg in st.session_state.messages:
     if msg["role"] == "user":
         show_user(msg["content"])
@@ -98,17 +157,18 @@ for msg in st.session_state.messages:
 
 if prompt := st.chat_input("Skriv till Deepy..."):
     show_user(prompt)
+    rounds = past_rounds()  # hämtas innan den nya frågan läggs till
     st.session_state.messages.append({"role": "user", "content": prompt})
 
     try:
         with st.spinner("Trendspanaren kollar läget..."):
-            trend = call(TREND_SYSTEM, f"Vad trendar inom: {prompt}")
+            trend = call(TREND_SYSTEM, trend_messages(rounds, prompt))
 
         with st.spinner("Deepy tänker..."):
-            deep = call(DEEP_SYSTEM, f"Användaren frågar: {prompt}\n\nTrendspanarens input:\n{trend}")
+            deep = call(DEEP_SYSTEM, deep_messages(rounds, prompt, trend))
 
         with st.spinner("Bollplank pressar förslaget..."):
-            boll = call(BOLL_SYSTEM, f"Bedöm detta förslag:\n\n{deep}")
+            boll = call(BOLL_SYSTEM, boll_messages(rounds, deep))
     except Exception as e:
         st.error(f"Något gick fel mot DeepSeek: {e}")
         st.stop()
