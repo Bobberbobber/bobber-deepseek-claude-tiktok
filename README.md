@@ -49,6 +49,46 @@ Inloggningen sparas i `.tiktok_token.json` och förnyas automatiskt. Filen står
 
 Med reglaget **Låt agenterna se statistiken** stänger du av statistiken för agenterna utan att logga ut.
 
+## Videofabrik
+
+Agenterna kommer på en idé (Trendspanaren → Deepy → Bollplank), en producent gör den till en textvideo
+(1080×1920, 10–25 sekunder) och videon kan postas på TikTok automatiskt.
+
+**Skapa en video (utan att posta):**
+
+```bash
+python factory.py --once --dry-run --niche "AI-verktyg för studenter"
+```
+
+Videon hamnar i mappen `videos/`. Alla postningar loggas i `.factory_log.json`, och agenterna får
+se tidigare bildtexter så att de inte upprepar sig. Du kan också klicka **🎬 Skapa en video nu** i
+appens panel **🏭 Videofabrik**.
+
+**Posta automatiskt**
+
+1. I TikTok-portalen: öppna appen (sandbox), **Add products → Content Posting API**, och lägg till
+   scope `video.publish`. Under Content Posting API, slå på **Direct Post**.
+2. Starta appen/fabriken med `TIKTOK_POST=1` (PowerShell: `$env:TIKTOK_POST="1"`) och **logga in
+   på TikTok igen**, eftersom den gamla inloggningen saknar den nya behörigheten.
+3. Kör en runda som postar, eller kör hela tiden:
+
+```bash
+python factory.py --once
+python factory.py --loop --every 240
+```
+
+`--loop` gör en video var 4:e timme tills du trycker Ctrl+C. `--daily-cap` (standard 3) sätter ett tak
+för hur många som postas per dag.
+
+**Viktigt**
+- Så länge TikTok-appen inte är granskad kan den bara posta **privata** videor (`SELF_ONLY`, bara du
+  ser dem). För publika inlägg måste appen godkännas av TikTok (Audit). TikToks krav vid granskningen
+  gäller bland annat hur användaren godkänner varje inlägg, så helt obevakad publik postning är inte
+  säkert att få godkänd.
+- Videorna märks som AI-genererade (`is_aigc`).
+- Massproducerat innehåll av låg kvalitet kan nedprioriteras eller begränsa kontot. Håll dagstaket lågt
+  och titta på varje video.
+
 ## Inställningar
 
 | Variabel | Vad | Standard |
@@ -58,6 +98,9 @@ Med reglaget **Låt agenterna se statistiken** stänger du av statistiken för a
 | `MAX_ROUNDS` | Hur många rundor agenterna minns | `10` |
 | `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` | Från TikTok-appen | – |
 | `TIKTOK_REDIRECT_URI` | Måste vara exakt samma som i TikTok-appen | – |
+| `TIKTOK_POST` | `1` = be om behörighet att posta videor | av |
+| `FACTORY_NICHE` | Vad kontot handlar om | AI, teknik och vardagsliv |
+| `FACTORY_DAILY_CAP` | Max postade videor per dag | `3` |
 
 ## Tester
 

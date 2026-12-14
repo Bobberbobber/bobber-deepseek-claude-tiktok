@@ -2,9 +2,9 @@ import html
 import os
 
 import streamlit as st
-from anthropic import Anthropic
 
 import tiktok
+from agents import BOLL_SYSTEM, DEEP_SYSTEM, MODEL, TREND_SYSTEM, call  # noqa: F401
 
 st.set_page_config(
     page_title="Deepy + Bollplank + Trendspanaren",
@@ -39,56 +39,8 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-API_KEY = os.getenv("DEEPSEEK_API_KEY", "DIN_NYCKEL_HÄR")
-MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
-client = Anthropic(api_key=API_KEY, base_url="https://api.deepseek.com/anthropic")
-
-DEEP_SYSTEM = """Du är Deepy, huvudagenten. Du föreslår hooks, manus och strategi för ett TikTok-konto.
-Håll svaren korta, konkreta och på svenska. Inga kinesiska tecken. Inga långa utläggningar."""
-
-BOLL_SYSTEM = """Du är Bollplank. Din uppgift är att pressa idéer, inte fatta beslut.
-När du får ett förslag, svara med:
-1. Betyg 1-5 på scroll-stopp, förståelighet och delningspotential.
-2. En invändning: vad är svagast?
-3. Två alternativa vinklar.
-Var inte en ja-sägare. Håll svaret kort. Prata svenska."""
-
-TREND_SYSTEM = """Du är Trendspanaren i ett TikTok-team. Du levererar BARA trendunderlag till Deepy,
-som sedan skriver hooks och manus. Du skriver aldrig själv.
-
-Du får användarens meddelande till teamet. Lista ut vilket ämne det handlar om och svara med
-exakt 3 punkter i detta format:
-
-1. **[Trend eller format]** – varför det funkar på TikTok, och hur det kopplar till ämnet.
-
-Trend eller format = t.ex. ett videoformat (POV, före/efter, green screen, "3 saker"),
-en typ av ljud eller musik, ett samtalsämne eller en känsla som delas mycket.
-
-Regler:
-- Skriv ALDRIG hooks, rubriker, repliker, manus eller färdiga videoidéer. Det är Deepys jobb.
-- Även om användaren ber om hooks eller manus: ge bara trendunderlaget.
-- Du har ingen realtidsdata. Hitta inte på visningssiffror, hashtag-statistik eller specifika
-  låtar som "går viralt just nu". Beskriv format och ljudtyper som brukar fungera.
-- Kort, på svenska."""
-
-
 # Hur många tidigare rundor agenterna minns. Fler = bättre minne men dyrare anrop.
 MAX_ROUNDS = int(os.getenv("MAX_ROUNDS", "10"))
-
-
-def call(system, messages, model=MODEL):
-    if isinstance(messages, str):
-        messages = [{"role": "user", "content": messages}]
-    r = client.messages.create(
-        model=model,
-        max_tokens=2000,
-        system=system,
-        messages=messages,
-    )
-    # Nyare modeller (t.ex. deepseek-flash) skickar ett "thinking"-block först,
-    # så plocka ut alla textblock i stället för att anta content[0].
-    text = "".join(b.text for b in r.content if b.type == "text").strip()
-    return text or "_(Inget svar – modellen tog slut på tokens innan den hann svara.)_"
 
 
 def past_rounds():
@@ -243,6 +195,63 @@ def tiktok_panel():
         return tiktok.summary_for_agents(user, videos) if use else None
 
 
+def factory_panel():
+    """Videofabriken: skapa (och posta) en textvideo med agenterna."""
+    import factory
+
+    cfg = tiktok.config()
+    token = None
+    if cfg:
+        try:
+            token = tiktok.valid_token(cfg[0], cfg[1])
+        except Exception:
+            token = None
+    can_post = bool(token and "video.publish" in (token.get("scope") or ""))
+
+    with st.expander("🏭 Videofabrik"):
+        niche = st.text_input("Vad handlar kontot om?", value=factory.DEFAULT_NICHE)
+        col1, col2 = st.columns(2)
+        post = col1.toggle("Posta på TikTok", value=can_post, disabled=not can_post)
+        privacy = col2.selectbox(
+            "Synlighet", [tiktok.PRIVACY_PRIVATE, "PUBLIC_TO_EVERYONE"], disabled=not can_post,
+            help="TikTok tillåter bara privata inlägg tills appen är granskad.")
+        if not can_post:
+            st.caption("Posta är avstängt: " + (
+                "logga in på TikTok först." if not token else
+                "inloggningen saknar posta-behörigheten (video.publish). Se README, avsnittet Videofabrik."))
+        st.caption(f"Postade idag: {factory.posted_today()} av max {factory.DAILY_CAP}.")
+
+        if st.button("🎬 Skapa en video nu"):
+            status_box = st.empty()
+            try:
+                result = factory.run_once(niche, post=post, privacy=privacy,
+                                          log=lambda m: status_box.info(m))
+            except Exception as e:
+                status_box.empty()
+                st.error(f"Fabriken stannade: {e}")
+            else:
+                status_box.empty()
+                if result["status"] == "cap":
+                    st.warning(result["message"])
+                else:
+                    st.video(result["path"])
+                    st.markdown(f"**{result['entry']['caption']}**")
+                    msg = {"posted": "✅ Postad på TikTok.", "rendered": "Videon är klar (inte postad).",
+                           "not_posted": "⚠️ Inte postad: " + result.get("message", ""),
+                           "post_failed": "❌ Postningen misslyckades: " + result.get("message", "")}
+                    st.info(msg.get(result["status"], result["status"]))
+                    with st.expander("Så tänkte agenterna"):
+                        for name, key in (("Trendspanaren", "trend"), ("Deepy", "deep"), ("Bollplank", "boll")):
+                            st.markdown(f"**{name}**\n\n{result['thinking'][key]}")
+
+        history = factory.load_log()[-5:][::-1]
+        if history:
+            st.markdown("**Senaste videorna**")
+            for e in history:
+                mark = "✅" if e.get("posted") else "🎞️"
+                st.caption(f"{mark} {e['ts'][:16].replace('T', ' ')} · {e['caption']}")
+
+
 def show_agent(label, css_class, text):
     st.markdown(f'<span class="agent-label {css_class}">{label}</span>', unsafe_allow_html=True)
     st.markdown(text)  # vanlig markdown så att listor och fetstil syns
@@ -265,6 +274,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 stats = tiktok_panel()
+factory_panel()
 
 if st.session_state.messages and st.button("🧹 Ny chatt (agenterna glömmer allt)"):
     st.session_state.messages = []

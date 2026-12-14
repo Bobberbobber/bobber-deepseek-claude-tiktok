@@ -4,3 +4,5 @@ __pycache__/
 .streamlit/secrets.toml
 .tiktok_token.json
 .tiktok_state
+videos/
+.factory_log.json

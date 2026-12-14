@@ -16,7 +16,14 @@ TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 USER_URL = "https://open.tiktokapis.com/v2/user/info/"
 VIDEO_URL = "https://open.tiktokapis.com/v2/video/list/"
 
-SCOPES = "user.info.basic,user.info.stats,video.list"
+PUBLISH_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+PUBLISH_STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
+
+# Läs-behörigheterna räcker för statistik. Posta-behörigheten (video.publish) läggs bara till när
+# TIKTOK_POST=1 är satt, så att den fungerande inloggningen inte går sönder för den som inte har
+# lagt till Content Posting API i TikTok-appen (då nekar TikTok inloggningen).
+SCOPES = "user.info.basic,user.info.stats,video.list" + (
+    ",video.publish" if os.getenv("TIKTOK_POST") == "1" else "")
 USER_FIELDS = "open_id,display_name,follower_count,following_count,likes_count,video_count"
 VIDEO_FIELDS = ("id,title,video_description,create_time,duration,share_url,"
                 "view_count,like_count,comment_count,share_count")
@@ -227,3 +234,67 @@ def summary_for_agents(user, videos, max_videos=10):
     best = max(vids, key=lambda v: v.get("view_count") or 0)
     lines.append(f"Bäst (visningar): \"{video_title(best)}\".")
     return "\n".join(lines)
+
+
+# ---------- Posta video (Content Posting API) ----------
+
+PRIVACY_PRIVATE = "SELF_ONLY"
+
+
+def post_video(access_token, path, caption, privacy=PRIVACY_PRIVATE, ai_generated=True):
+    """Ladda upp en mp4 och posta den direkt. Returnerar publish_id.
+
+    Så länge TikTok-appen inte är granskad tillåts bara privacy=SELF_ONLY (bara du ser videon).
+    """
+    size = os.path.getsize(path)
+    body = {
+        "post_info": {
+            "title": caption[:2000],
+            "privacy_level": privacy,
+            "disable_duet": False,
+            "disable_comment": False,
+            "disable_stitch": False,
+            "video_cover_timestamp_ms": 1000,
+            "is_aigc": bool(ai_generated),
+        },
+        "source_info": {
+            "source": "FILE_UPLOAD",
+            "video_size": size,
+            "chunk_size": size,       # en enda del; våra videor är små
+            "total_chunk_count": 1,
+        },
+    }
+    r = requests.post(PUBLISH_INIT_URL, json=body, timeout=30,
+                      headers={"Authorization": f"Bearer {access_token}",
+                               "Content-Type": "application/json; charset=UTF-8"})
+    data = _check(r)
+    publish_id, upload_url = data.get("publish_id"), data.get("upload_url")
+    if not publish_id or not upload_url:
+        raise TikTokError("TikTok gav ingen uppladdningsadress")
+
+    with open(path, "rb") as f:
+        up = requests.put(upload_url, data=f.read(), timeout=120,
+                          headers={"Content-Type": "video/mp4",
+                                   "Content-Range": f"bytes 0-{size - 1}/{size}"})
+    if up.status_code >= 400:
+        raise TikTokError(f"Uppladdningen misslyckades: HTTP {up.status_code}")
+    return publish_id
+
+
+def publish_status(access_token, publish_id):
+    """Status för en postning, t.ex. PROCESSING_UPLOAD, PUBLISH_COMPLETE eller FAILED."""
+    r = requests.post(PUBLISH_STATUS_URL, json={"publish_id": publish_id}, timeout=20,
+                      headers={"Authorization": f"Bearer {access_token}",
+                               "Content-Type": "application/json; charset=UTF-8"})
+    data = _check(r)
+    return data.get("status", "UNKNOWN"), data.get("fail_reason")
+
+
+def wait_published(access_token, publish_id, timeout=120, interval=5):
+    """Vänta tills postningen är klar eller misslyckad. Returnerar (status, fail_reason)."""
+    end = time.time() + timeout
+    status, reason = publish_status(access_token, publish_id)
+    while status not in ("PUBLISH_COMPLETE", "FAILED") and time.time() < end:
+        time.sleep(interval)
+        status, reason = publish_status(access_token, publish_id)
+    return status, reason
