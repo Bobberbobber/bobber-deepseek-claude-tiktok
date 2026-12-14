@@ -4,6 +4,8 @@ import os
 import streamlit as st
 from anthropic import Anthropic
 
+import tiktok
+
 st.set_page_config(
     page_title="Deepy + Bollplank + Trendspanaren",
     page_icon="🧠",
@@ -118,25 +120,127 @@ def deep_user_turn(prompt, trend, prev_boll):
     return text
 
 
-def deep_messages(rounds, prompt, trend):
+def stats_block(stats, instruction):
+    if not stats:
+        return ""
+    return f"\n\nKontots riktiga TikTok-statistik:\n{stats}\n({instruction})"
+
+
+def deep_messages(rounds, prompt, trend, stats=None):
     m = []
     prev_boll = None
     for p, t, deep, boll in rounds:
         m += [{"role": "user", "content": deep_user_turn(p, t, prev_boll)},
               {"role": "assistant", "content": deep}]
         prev_boll = boll
-    m.append({"role": "user", "content": deep_user_turn(prompt, trend, prev_boll)})
+    current = deep_user_turn(prompt, trend, prev_boll) + stats_block(
+        stats, "Utgå från vad som faktiskt har funkat på kontot. Bygg vidare på det som fått "
+               "mest visningar och engagemang, och undvik det som floppat.")
+    m.append({"role": "user", "content": current})
     return m
 
 
-def boll_messages(rounds, deep):
+def boll_messages(rounds, deep, stats=None):
     m = []
     for _, _, d, boll in rounds:
         m += [{"role": "user", "content": f"Bedöm detta förslag:\n\n{d}"},
               {"role": "assistant", "content": boll}]
     m.append({"role": "user", "content": f"Bedöm detta förslag:\n\n{deep}\n\n"
-              "(Om det är en ny version av ett tidigare förslag: säg kort vad som blev bättre eller sämre.)"})
+              "(Om det är en ny version av ett tidigare förslag: säg kort vad som blev bättre eller sämre.)"
+              + stats_block(stats, "Jämför förslaget med kontots egna siffror när det går, "
+                                   "t.ex. 'liknar videon X som fick Y visningar'.")})
     return m
+
+
+def tiktok_panel():
+    """Panel för TikTok-inloggning och statistik. Returnerar text till agenterna, eller None."""
+    cfg = tiktok.config()
+    token = None
+    error = None
+
+    if cfg:
+        key, secret, redirect = cfg
+        # TikTok skickar tillbaka användaren hit med ?code=...&state=... efter inloggning.
+        qp = st.query_params
+        if "code" in qp:
+            code, state = qp.get("code"), qp.get("state")
+            st.query_params.clear()
+            if tiktok.check_state(state):
+                try:
+                    tiktok.exchange_code(key, secret, redirect, code)
+                    st.session_state.pop("tiktok_stats", None)
+                except Exception as e:
+                    error = f"Inloggningen misslyckades: {e}"
+            else:
+                error = "Inloggningen kunde inte verifieras (fel state). Försök igen."
+        try:
+            token = tiktok.valid_token(key, secret)
+        except Exception as e:
+            error = f"Kunde inte förnya inloggningen: {e}"
+
+    label = "📊 TikTok-statistik" + (" · ansluten" if token else "")
+    with st.expander(label, expanded=bool(error)):
+        if error:
+            st.error(error)
+
+        if not cfg:
+            st.markdown(
+                "Inte kopplat ännu. Skapa en app på **developers.tiktok.com** med Login Kit och "
+                "scopes `user.info.basic`, `user.info.stats`, `video.list`, och sätt sedan:\n\n"
+                "`TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI`\n\n"
+                "Se README.md för steg-för-steg."
+            )
+            return None
+
+        if not token:
+            st.link_button("Logga in med TikTok", tiktok.login_url(key, redirect))
+            pasted = st.text_input("Kom du till en sida som inte laddade? Klistra in hela adressen "
+                                   "från webbläsaren här:")
+            if pasted:
+                code, state = tiktok.code_from_pasted(pasted)
+                if state is not None and not tiktok.check_state(state):
+                    st.error("Adressen hör inte till den senaste inloggningen. Logga in igen.")
+                elif code:
+                    try:
+                        tiktok.exchange_code(key, secret, redirect, code)
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Inloggningen misslyckades: {e}")
+            return None
+
+        col1, col2, col3 = st.columns([1, 1, 2])
+        if col1.button("🔄 Uppdatera"):
+            st.session_state.pop("tiktok_stats", None)
+        if col2.button("Logga ut"):
+            tiktok.logout()
+            st.session_state.pop("tiktok_stats", None)
+            st.rerun()
+        use = col3.toggle("Låt agenterna se statistiken", value=True)
+
+        if "tiktok_stats" not in st.session_state:
+            try:
+                with st.spinner("Hämtar statistik från TikTok..."):
+                    user = tiktok.get_user(token["access_token"])
+                    videos = tiktok.get_videos(token["access_token"])
+                st.session_state.tiktok_stats = (user, videos)
+            except Exception as e:
+                st.error(f"Kunde inte hämta statistik: {e}")
+                return None
+        user, videos = st.session_state.tiktok_stats
+
+        a, b, c = st.columns(3)
+        a.metric("Följare", f"{user.get('follower_count', 0):,}".replace(",", " "))
+        b.metric("Likes totalt", f"{user.get('likes_count', 0):,}".replace(",", " "))
+        c.metric("Videor", user.get("video_count", 0))
+        if videos:
+            st.dataframe(
+                [{"Video": tiktok.video_title(v), "Visningar": v.get("view_count", 0),
+                  "Likes": v.get("like_count", 0), "Kommentarer": v.get("comment_count", 0),
+                  "Delningar": v.get("share_count", 0),
+                  "Engagemang %": round(tiktok.engagement(v), 1)} for v in videos],
+                hide_index=True, width="stretch",
+            )
+        return tiktok.summary_for_agents(user, videos) if use else None
 
 
 def show_agent(label, css_class, text):
@@ -160,6 +264,8 @@ st.caption("AI-teamet som driver ditt TikTok-konto")
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+stats = tiktok_panel()
+
 if st.session_state.messages and st.button("🧹 Ny chatt (agenterna glömmer allt)"):
     st.session_state.messages = []
     st.rerun()
@@ -180,10 +286,10 @@ if prompt := st.chat_input("Skriv till Deepy..."):
             trend = call(TREND_SYSTEM, trend_messages(rounds, prompt))
 
         with st.spinner("Deepy tänker..."):
-            deep = call(DEEP_SYSTEM, deep_messages(rounds, prompt, trend))
+            deep = call(DEEP_SYSTEM, deep_messages(rounds, prompt, trend, stats))
 
         with st.spinner("Bollplank pressar förslaget..."):
-            boll = call(BOLL_SYSTEM, boll_messages(rounds, deep))
+            boll = call(BOLL_SYSTEM, boll_messages(rounds, deep, stats))
     except Exception as e:
         st.error(f"Något gick fel mot DeepSeek: {e}")
         st.stop()

@@ -2,3 +2,5 @@ __pycache__/
 .venv/
 .env
 .streamlit/secrets.toml
+.tiktok_token.json
+.tiktok_state
