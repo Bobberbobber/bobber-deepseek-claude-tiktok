@@ -89,6 +89,18 @@ för hur många som postas per dag.
 - Massproducerat innehåll av låg kvalitet kan nedprioriteras eller begränsa kontot. Håll dagstaket lågt
   och titta på varje video.
 
+## Låt Gemini lyssna på en video
+
+DeepSeek kan inte höra ljud, men Gemini kan både se och lyssna. Skriptet skickar en video till Gemini
+och ber om feedback på röster, musik, klippning, tempo och skämt.
+
+```bash
+python video_review.py min-video.mp4
+```
+
+Kräver en gratis nyckel från aistudio.google.com (Get API key) i `GEMINI_API_KEY`
+(PowerShell: `$env:GEMINI_API_KEY="..."`). Videon laddas upp till Google och raderas därifrån direkt efter analysen.
+
 ## Inställningar
 
 | Variabel | Vad | Standard |
@@ -99,6 +111,7 @@ för hur många som postas per dag.
 | `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` | Från TikTok-appen | – |
 | `TIKTOK_REDIRECT_URI` | Måste vara exakt samma som i TikTok-appen | – |
 | `TIKTOK_POST` | `1` = be om behörighet att posta videor | av |
+| `GEMINI_API_KEY` | Nyckel till Gemini (för `video_review.py`) | – |
 | `FACTORY_NICHE` | Vad kontot handlar om | AI, teknik och vardagsliv |
 | `FACTORY_DAILY_CAP` | Max postade videor per dag | `3` |
 
