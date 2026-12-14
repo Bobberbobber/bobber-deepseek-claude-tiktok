@@ -25,18 +25,25 @@ Det här gör kopplingen: den läser följare, likes och de senaste 20 videorna 
 2. Gå till **developers.tiktok.com**, logga in och välj **Manage apps → Connect an app**.
 3. Lägg till produkten **Login Kit** och välj scopes:
    `user.info.basic`, `user.info.stats`, `video.list`
-4. Under Login Kit, lägg in en **Redirect URI**. Det är adressen TikTok skickar dig till efter inloggningen.
-   - Om appen körs på en publik https-adress anger du den adressen (t.ex. `https://min-app.streamlit.app/`). Då loggas du in automatiskt.
-   - Om TikTok inte godkänner `localhost` kan du ange en https-adress som du äger. Efter inloggningen hamnar du där, sidan behöver inte fungera. Kopiera hela adressen från webbläsaren och klistra in den i appens TikTok-panel.
+4. Under Login Kit, fliken **Web**, lägg in en **Redirect URI**. TikTok godkänner inte `localhost`, så använd repots GitHub-adress:
+   `https://github.com/Bobberbobber/bobber-deepseek-claude-tiktok`
+   Efter inloggningen hamnar du där. Kopiera hela adressen (med `?code=...`) från webbläsaren och klistra in den i appens TikTok-panel.
 5. För att testa utan TikToks granskning: använd appens **Sandbox** och lägg till ditt TikTok-konto som testanvändare (target user).
 6. Kopiera **Client key** och **Client secret** och starta appen:
 
 ```bash
-TIKTOK_CLIENT_KEY=... TIKTOK_CLIENT_SECRET=... TIKTOK_REDIRECT_URI=https://... \
+TIKTOK_CLIENT_KEY=... TIKTOK_CLIENT_SECRET=... \
+TIKTOK_REDIRECT_URI=https://github.com/Bobberbobber/bobber-deepseek-claude-tiktok \
 DEEPSEEK_API_KEY=... streamlit run app.py
 ```
 
-7. Öppna **📊 TikTok-statistik** högst upp i appen och klicka på **Logga in med TikTok**.
+På Windows (PowerShell):
+
+```powershell
+$env:TIKTOK_CLIENT_KEY="..."; $env:TIKTOK_CLIENT_SECRET="..."; $env:TIKTOK_REDIRECT_URI="https://github.com/Bobberbobber/bobber-deepseek-claude-tiktok"; $env:DEEPSEEK_API_KEY="..."; streamlit run app.py
+```
+
+7. Öppna **📊 TikTok-statistik** högst upp i appen, klicka på **Logga in med TikTok** och godkänn. Klistra sedan in adressen du hamnar på (GitHub-sidan med `?code=...`) i rutan i panelen.
 
 Inloggningen sparas i `.tiktok_token.json` och förnyas automatiskt. Filen står i `.gitignore` och hamnar aldrig på GitHub. Med **Logga ut** raderar du den.
 
