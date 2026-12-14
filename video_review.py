@@ -15,7 +15,8 @@ import time
 import requests
 
 BASE = "https://generativelanguage.googleapis.com"
-DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Aliaset pekar alltid på en aktuell flash-modell, så skriptet slutar inte fungera när modeller byts ut.
+DEFAULT_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
 
 DEFAULT_PROMPT = """Du är en rak och erfaren TikTok-redaktör. Titta på och lyssna på den här videon och ge feedback på svenska.
 
@@ -104,8 +105,8 @@ def generate(key, uri, mime, prompt, model):
     body = {"contents": [{"parts": [{"file_data": {"mime_type": mime, "file_uri": uri}}, {"text": prompt}]}]}
     r = requests.post(f"{BASE}/v1beta/models/{model}:generateContent", json=body, timeout=300,
                       headers=_headers(key, {"Content-Type": "application/json"}))
-    if r.status_code == 404:
-        return None
+    if r.status_code == 404 or (r.status_code == 400 and "only supports" in r.text):
+        return None  # modellen finns inte längre eller stöder inte det här API:et
     data = _check(r, "Analysera video").json()
     parts = ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
     text = "".join(p.get("text", "") for p in parts).strip()

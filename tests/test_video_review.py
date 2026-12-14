@@ -70,6 +70,16 @@ class TestReview(unittest.TestCase):
         self.assertEqual(out, "med ny modell")
         self.assertIn("/models/gemini-3-flash:generateContent", post.call_args_list[3].args[0])
 
+    def test_falls_back_when_model_needs_another_api(self):
+        old = resp(400, {"error": {"message": "This model only supports Interactions API."}})
+        old.text = "This model only supports Interactions API."
+        ok = resp(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+        models = resp(200, {"models": [{"name": "models/gemini-flash-latest",
+                                        "supportedGenerationMethods": ["generateContent"]}]})
+        out, post, *_ = self.run_review([old, ok], get_side=[resp(200, {"state": "ACTIVE", "uri": "u"}), models])
+        self.assertEqual(out, "ok")
+        self.assertIn("/models/gemini-flash-latest:generateContent", post.call_args_list[3].args[0])
+
     def test_errors(self):
         with self.assertRaisesRegex(vr.GeminiError, "Ingen nyckel"):
             with mock.patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
