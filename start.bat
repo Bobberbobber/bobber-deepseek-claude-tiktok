@@ -3,17 +3,17 @@ chcp 65001 >nul
 cd /d "%~dp0"
 echo === Deepy + Bollplank + Trendspanaren ===
 
-if not exist keys.bat (
-  echo Första gången: klistra in dina nycklar. De sparas bara på den här datorn i keys.bat.
-  set /p DS=DeepSeek-nyckel: 
-  set /p CK=TikTok client key ^(börjar med sb^): 
-  set /p CS=TikTok client secret: 
-  > keys.bat echo @echo off
-  >> keys.bat echo set "DEEPSEEK_API_KEY=%DS%"
-  >> keys.bat echo set "TIKTOK_CLIENT_KEY=%CK%"
-  >> keys.bat echo set "TIKTOK_CLIENT_SECRET=%CS%"
-  >> keys.bat echo set "TIKTOK_POST=1"
-)
+if exist keys.bat goto haskeys
+echo Första gången: klistra in dina nycklar. De sparas bara på den här datorn i keys.bat.
+set /p DS=DeepSeek-nyckel: 
+set /p CK=TikTok client key (börjar med sb): 
+set /p CS=TikTok client secret: 
+> keys.bat echo @echo off
+>> keys.bat echo set "DEEPSEEK_API_KEY=%DS%"
+>> keys.bat echo set "TIKTOK_CLIENT_KEY=%CK%"
+>> keys.bat echo set "TIKTOK_CLIENT_SECRET=%CS%"
+>> keys.bat echo set "TIKTOK_POST=1"
+:haskeys
 call keys.bat
 
 py -m pip install -q -r requirements.txt
