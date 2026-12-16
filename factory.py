@@ -22,6 +22,7 @@ from datetime import date, datetime
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
+import office
 import tiktok
 from agents import BOLL_SYSTEM, DEEP_SYSTEM, TREND_SYSTEM, call
 
@@ -87,23 +88,32 @@ def post_text(plan):
 
 def make_plan(niche, stats, recent_captions, log=print):
     log("Trendspanaren letar format...")
+    office.log_event("Trendspanaren", f"Letar format för: {niche}", "working")
     trend = call(TREND_SYSTEM, f"Användarens meddelande till teamet: Nästa video för ett konto om {niche}. "
                                "Ge trendunderlag (inga hooks eller manus).")
+    office.log_event("Trendspanaren", "Trendunderlag klart", "done", trend)
     log("Deepy kommer på en idé...")
+    office.log_event("Deepy", "Kommer på en videoidé", "working")
     extra = f"\n\nKontots riktiga TikTok-statistik:\n{stats}" if stats else ""
     old = ("\n\nTidigare videor (upprepa inte):\n- " + "\n- ".join(recent_captions[-10:])) if recent_captions else ""
     deep = call(DEEP_SYSTEM, f"Kontot handlar om {niche}. Föreslå EN konkret idé till en textvideo på 10–25 sekunder "
                              f"(hook, vad som visas, poäng).\n\nTrendspanarens input:\n{trend}{extra}{old}")
+    office.log_event("Deepy", "Idé klar", "done", deep)
     log("Bollplank pressar idén...")
+    office.log_event("Bollplank", "Granskar Deepys idé", "working")
     boll = call(BOLL_SYSTEM, f"Bedöm detta förslag:\n\n{deep}{extra}")
+    office.log_event("Bollplank", "Kritik klar", "done", boll)
     log("Producenten skriver videon...")
+    office.log_event("Producenten", "Skriver videons scener", "working")
     prompt = (f"Idé från Deepy:\n{deep}\n\nBollplanks kritik:\n{boll}{extra}{old}\n\n"
               "Gör den färdiga textvideon som JSON.")
     last = None
     for _ in range(2):  # en andra chans om JSON:en blir fel
         reply = call(PLAN_SYSTEM, prompt)
         try:
-            return parse_plan(reply), {"trend": trend, "deep": deep, "boll": boll}
+            plan = parse_plan(reply)
+            office.log_event("Producenten", f"Plan klar: {plan['caption']}", "done", reply)
+            return plan, {"trend": trend, "deep": deep, "boll": boll}
         except PlanError as e:
             last = e
             prompt += f"\n\nFörra svaret gick inte att läsa ({e}). Svara med BARA giltig JSON."
@@ -245,7 +255,9 @@ def run_once(niche=DEFAULT_NICHE, post=True, privacy=tiktok.PRIVACY_PRIVATE, dai
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = os.path.join(VIDEO_DIR, f"video-{stamp}.mp4")
     log("Renderar videon...")
+    office.log_event("Producenten", "Renderar videon", "working")
     seconds = render_video(plan, path, seed=stamp)
+    office.log_event("Producenten", f"Video klar ({seconds:.0f} s)", "done", path)
 
     entry = {"ts": datetime.now().isoformat(timespec="seconds"), "caption": post_text(plan), "file": path,
              "seconds": seconds, "posted": False, "privacy": privacy, "scenes": [s["text"] for s in plan["scenes"]]}
@@ -260,15 +272,19 @@ def run_once(niche=DEFAULT_NICHE, post=True, privacy=tiktok.PRIVACY_PRIVATE, dai
                 "TikTok-appen, starta med TIKTOK_POST=1 och logga in på nytt."))
         else:
             log("Postar på TikTok...")
+            office.log_event("Postaren", "Laddar upp till TikTok", "working")
             try:
                 pid = tiktok.post_video(token["access_token"], path, post_text(plan), privacy=privacy)
                 status, reason = tiktok.wait_published(token["access_token"], pid)
                 entry.update(publish_id=pid, tiktok_status=status, fail_reason=reason,
                              posted=(status == "PUBLISH_COMPLETE"))
+                office.log_event("Postaren", "Postad" if entry["posted"] else f"Misslyckades: {reason or status}",
+                                 "done" if entry["posted"] else "error", pid)
                 result.update(status="posted" if entry["posted"] else "post_failed", publish_id=pid,
                               tiktok_status=status, message=reason or status)
             except Exception as e:
                 entry["error"] = str(e)
+                office.log_event("Postaren", f"Fel: {e}", "error")
                 result.update(status="post_failed", message=str(e))
 
     save_log(entries + [entry])

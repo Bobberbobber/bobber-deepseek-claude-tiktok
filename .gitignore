@@ -6,3 +6,4 @@ __pycache__/
 .tiktok_state
 videos/
 .factory_log.json
+.office_log.json

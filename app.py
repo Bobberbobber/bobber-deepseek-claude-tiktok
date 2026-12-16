@@ -3,6 +3,7 @@ import os
 
 import streamlit as st
 
+import office
 import tiktok
 from agents import BOLL_SYSTEM, DEEP_SYSTEM, MODEL, TREND_SYSTEM, call  # noqa: F401
 
@@ -252,6 +253,45 @@ def factory_panel():
                 st.caption(f"{mark} {e['ts'][:16].replace('T', ' ')} · {e['caption']}")
 
 
+def office_panel():
+    """Kontoret: vad gör varje agent just nu, fabrikens kö och senaste händelserna."""
+    import factory
+
+    events = office.load_events()
+    states = office.agent_states(events)
+    icon = {"working": "🟢 Jobbar", "done": "✅ Klar", "error": "🔴 Fel", "idle": "💤 Ledig"}
+    cols = st.columns(len(states))
+    for col, (name, s) in zip(cols, states.items()):
+        meta = office.AGENTS[name]
+        with col:
+            st.markdown(f"### {meta['emoji']}")
+            st.markdown(f"**{name}**")
+            st.caption(meta["role"])
+            st.markdown(icon[s["state"]])
+            st.caption(s["text"] + (f" · {s['ts'][11:16]}" if s["ts"] else ""))
+    if st.button("🔄 Uppdatera kontoret"):
+        st.rerun()
+
+    log = factory.load_log()
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Videor gjorda", len(log))
+    c2.metric("Postade", sum(1 for e in log if e.get("posted")))
+    c3.metric("Postade idag", f"{factory.posted_today(log)} / {factory.DAILY_CAP}")
+
+    st.markdown("**Senaste händelser**")
+    for e in events[-15:][::-1]:
+        mark = {"working": "🟢", "done": "✅", "error": "🔴"}.get(e["state"], "•")
+        with st.expander(f"{mark} {e['ts'][5:16].replace('T', ' ')} · {e['agent']} · {e['text']}"):
+            st.markdown(e.get("detail") or "_Ingen detalj._")
+    if not events:
+        st.caption("Inget har hänt än. Skriv i chatten eller skapa en video i Videofabriken.")
+
+    if log:
+        st.markdown("**Senaste videorna**")
+        for e in log[-5:][::-1]:
+            st.caption(f"{'✅' if e.get('posted') else '🎞️'} {e['ts'][:16].replace('T', ' ')} · {e['caption']}")
+
+
 def show_agent(label, css_class, text):
     st.markdown(f'<span class="agent-label {css_class}">{label}</span>', unsafe_allow_html=True)
     st.markdown(text)  # vanlig markdown så att listor och fetstil syns
@@ -273,8 +313,12 @@ st.caption("AI-teamet som driver ditt TikTok-konto")
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-stats = tiktok_panel()
-factory_panel()
+tab_office, tab_chat = st.tabs(["🏢 Kontoret", "💬 Chatt och fabrik"])
+with tab_office:
+    office_panel()
+with tab_chat:
+    stats = tiktok_panel()
+    factory_panel()
 
 if st.session_state.messages and st.button("🧹 Ny chatt (agenterna glömmer allt)"):
     st.session_state.messages = []
@@ -292,15 +336,22 @@ if prompt := st.chat_input("Skriv till Deepy..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
 
     try:
+        office.log_event("Trendspanaren", f"Chatt: {prompt[:60]}", "working")
         with st.spinner("Trendspanaren kollar läget..."):
             trend = call(TREND_SYSTEM, trend_messages(rounds, prompt))
+        office.log_event("Trendspanaren", "Svarat i chatten", "done", trend)
 
+        office.log_event("Deepy", f"Chatt: {prompt[:60]}", "working")
         with st.spinner("Deepy tänker..."):
             deep = call(DEEP_SYSTEM, deep_messages(rounds, prompt, trend, stats))
+        office.log_event("Deepy", "Svarat i chatten", "done", deep)
 
+        office.log_event("Bollplank", "Granskar Deepys svar", "working")
         with st.spinner("Bollplank pressar förslaget..."):
             boll = call(BOLL_SYSTEM, boll_messages(rounds, deep, stats))
+        office.log_event("Bollplank", "Svarat i chatten", "done", boll)
     except Exception as e:
+        office.log_event("Deepy", f"Fel mot DeepSeek: {e}", "error")
         st.error(f"Något gick fel mot DeepSeek: {e}")
         st.stop()
 

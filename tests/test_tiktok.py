@@ -158,7 +158,7 @@ class TestAppPanel(TempFiles):
             at = self.run_app(self.CFG, {"code": "CODE", "state": state})
         self.assertFalse(at.exception)
         self.assertFalse(at.error)
-        self.assertEqual(at.metric[0].value, "1 234")
+        self.assertEqual([m.value for m in at.metric if m.label == "Följare"], ["1 234"])
         self.assertEqual(len(at.dataframe[0].value), 3)
         self.assertTrue(at.toggle[0].value)
 
