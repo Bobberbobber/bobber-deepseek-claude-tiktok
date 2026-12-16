@@ -35,3 +35,19 @@ class TestOffice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPostFile(unittest.TestCase):
+    def test_missing_file_and_not_ready(self):
+        import factory
+        self.assertEqual(factory.post_file("/finns/inte.mp4", "x")[0], "error")
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as f:
+            old = {k: os.environ.pop(k, None) for k in ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_POST")}
+            try:
+                status, msg = factory.post_file(f.name, "x")
+            finally:
+                for k, v in old.items():
+                    if v is not None:
+                        os.environ[k] = v
+        self.assertEqual(status, "not_posted")
+        self.assertIn("Inte redo", msg)

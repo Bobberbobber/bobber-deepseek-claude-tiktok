@@ -291,8 +291,56 @@ def run_once(niche=DEFAULT_NICHE, post=True, privacy=tiktok.PRIVACY_PRIVATE, dai
     return result
 
 
+def readiness():
+    """Vad som återstår innan postningen kan fungera: [(klart, text)]."""
+    cfg = tiktok.config()
+    token = None
+    if cfg:
+        try:
+            token = tiktok.valid_token(cfg[0], cfg[1])
+        except Exception:
+            token = None
+    return [
+        (bool(cfg), "TikTok-nycklarna (TIKTOK_CLIENT_KEY och TIKTOK_CLIENT_SECRET) är inställda"),
+        (os.getenv("TIKTOK_POST") == "1", "Appen startades med TIKTOK_POST=1"),
+        (bool(token), "Inloggad på TikTok"),
+        (bool(token and "video.publish" in (token.get("scope") or "")),
+         "Inloggningen har video.publish (lägg till Content Posting API i TikTok-appen och logga in igen)"),
+    ]
+
+
+def post_file(path, caption, privacy=tiktok.PRIVACY_PRIVATE, log=print):
+    """Posta en redan färdig videofil (t.ex. en egen redigerad video). Returnerar (status, meddelande)."""
+    if not os.path.isfile(path):
+        return "error", f"Hittar inte filen {path}"
+    missing = [t for ok, t in readiness() if not ok]
+    if missing:
+        return "not_posted", "Inte redo: " + "; ".join(missing)
+    cfg = tiktok.config()
+    token = tiktok.valid_token(cfg[0], cfg[1])
+    office.log_event("Postaren", f"Laddar upp {os.path.basename(path)}", "working")
+    log("Postar på TikTok...")
+    try:
+        pid = tiktok.post_video(token["access_token"], path, caption, privacy=privacy)
+        status, reason = tiktok.wait_published(token["access_token"], pid)
+    except Exception as e:
+        office.log_event("Postaren", f"Fel: {e}", "error")
+        return "post_failed", str(e)
+    ok = status == "PUBLISH_COMPLETE"
+    office.log_event("Postaren", "Postad" if ok else f"Misslyckades: {reason or status}",
+                     "done" if ok else "error", pid)
+    entries = load_log()
+    entries.append({"ts": datetime.now().isoformat(timespec="seconds"), "caption": caption, "file": path,
+                    "posted": ok, "privacy": privacy, "publish_id": pid, "tiktok_status": status})
+    save_log(entries)
+    return ("posted" if ok else "post_failed"), (reason or status)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Videofabriken")
+    ap.add_argument("--check", action="store_true", help="visa vad som saknas innan postning fungerar")
+    ap.add_argument("--post-file", help="posta en färdig videofil i stället för att göra en ny")
+    ap.add_argument("--caption", default="", help="bildtext (med hashtags) för --post-file")
     ap.add_argument("--once", action="store_true", help="gör en video och avsluta")
     ap.add_argument("--loop", action="store_true", help="kör om och om igen")
     ap.add_argument("--every", type=int, default=240, help="minuter mellan videor i --loop (standard 240)")
@@ -302,8 +350,16 @@ def main():
                     help="SELF_ONLY (privat, standard) eller PUBLIC_TO_EVERYONE (kräver granskad TikTok-app)")
     ap.add_argument("--daily-cap", type=int, default=DAILY_CAP, help="max postade videor per dag")
     a = ap.parse_args()
+    if a.check:
+        for ok, text in readiness():
+            print(("[x] " if ok else "[ ] ") + text)
+        return
+    if a.post_file:
+        status, msg = post_file(a.post_file, a.caption, a.privacy)
+        print(f"{status}: {msg}")
+        return
     if not (a.once or a.loop):
-        ap.error("välj --once eller --loop")
+        ap.error("välj --once, --loop, --check eller --post-file")
 
     while True:
         try:

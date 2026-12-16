@@ -272,6 +272,11 @@ def office_panel():
     if st.button("🔄 Uppdatera kontoret"):
         st.rerun()
 
+    ready = factory.readiness()
+    if not all(ok for ok, _ in ready):
+        with st.expander("⚠️ Postningen är inte redo än", expanded=True):
+            for ok, text in ready:
+                st.markdown(("✅ " if ok else "⬜ ") + text)
     log = factory.load_log()
     c1, c2, c3 = st.columns(3)
     c1.metric("Videor gjorda", len(log))

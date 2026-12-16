@@ -122,3 +122,13 @@ python -m unittest discover -s tests
 ```
 
 TikToks API simuleras i testerna, så du behöver inget konto för att köra dem.
+
+## Gör postningen redo (steg för steg)
+
+1. I TikTok Developer Portal, sandbox-appen: **Add products → Content Posting API**. Lägg till scope `video.publish`.
+2. Starta appen med `TIKTOK_POST=1` (PowerShell: `$env:TIKTOK_POST="1"`), logga in på TikTok igen och godkänn.
+3. Kolla läget: `py factory.py --check` (eller fliken Kontoret, som visar vad som saknas).
+4. Posta en färdig video: `py factory.py --post-file video.mp4 --caption "Text #hashtag"`
+5. Låt fabriken göra egna videor: `py factory.py --once`, sedan `py factory.py --loop --every 240`.
+
+Tills TikTok granskat appen är alla poster privata (`SELF_ONLY`). Slå på "AI-genererat" gör vi redan i API-anropet.
