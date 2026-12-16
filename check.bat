@@ -7,5 +7,6 @@ if not exist keys.bat (
   exit /b 1
 )
 call keys.bat
+if not defined TIKTOK_REDIRECT_URI set "TIKTOK_REDIRECT_URI=https://github.com/Bobberbobber/bobber-deepseek-claude-tiktok"
 py factory.py --check
 pause

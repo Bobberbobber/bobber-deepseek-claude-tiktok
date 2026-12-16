@@ -15,6 +15,7 @@ set /p CS=TikTok client secret:
 >> keys.bat echo set "TIKTOK_POST=1"
 :haskeys
 call keys.bat
+if not defined TIKTOK_REDIRECT_URI set "TIKTOK_REDIRECT_URI=https://github.com/Bobberbobber/bobber-deepseek-claude-tiktok"
 
 py -m pip install -q -r requirements.txt
 echo.
