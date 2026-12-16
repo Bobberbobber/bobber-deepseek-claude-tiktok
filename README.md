@@ -132,3 +132,9 @@ TikToks API simuleras i testerna, så du behöver inget konto för att köra dem
 5. Låt fabriken göra egna videor: `py factory.py --once`, sedan `py factory.py --loop --every 240`.
 
 Tills TikTok granskat appen är alla poster privata (`SELF_ONLY`). Slå på "AI-genererat" gör vi redan i API-anropet.
+
+## Enklaste sättet att starta (Windows)
+
+Dubbelklicka på `start.bat`. Första gången frågar den efter nycklarna och sparar dem i `keys.bat`
+(den lämnar aldrig datorn, den är med i .gitignore). Därefter räcker det att dubbelklicka.
+Vill du byta en nyckel: ta bort `keys.bat` och starta om.

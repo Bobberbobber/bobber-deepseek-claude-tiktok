@@ -7,3 +7,4 @@ __pycache__/
 videos/
 .factory_log.json
 .office_log.json
+keys.bat
